@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Balance - ESP32 IoT Dashboard</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
+
+    <style>
+        :root {
+            --primary-green: #2ECC71;
+            --accent-green: #34d399;
+            --accent-blue: #3b82f6;
+            --accent-cyan: #00E5FF;
+            --accent-red: #ef4444;
+            --accent-yellow: #f59e0b;
+            --light-bg: #f9fafb;
+            --card-bg: #ffffff;
+            --text-dark: #1f2937;
+            --text-muted: #6b7280;
+            --border-color: #e5e7eb;
+            --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
+            --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
+        }
+
+        [data-theme="dark"] {
+            --light-bg: #0A1128;
+            --card-bg: #1C1C1E;
+            --text-dark: #FFFFFF;
+            --text-muted: #B0B0B0;
+            --border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--light-bg);
+            color: var(--text-dark);
+            line-height: 1.6;
+            transition: background 0.3s ease, color 0.3s ease;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 32px;
+            padding: 20px 28px;
+            background: var(--card-bg);
+            border-radius: 16px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .header-left { display: flex; align-items: center; gap: 16px; }
+        .logo { font-size: 32px; }
+        .header-title h1 { font-family: 'Poppins', sans-serif; font-size: 24px; font-weight: 700; margin-bottom: 2px; }
+        .header-title p { color: var(--text-muted); font-size: 13px; font-weight: 500; }
+
+        .header-right { display: flex; align-items: center; gap: 16px; }
+
+        .esp32-status {
+            display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+            background: rgba(46, 204, 113, 0.1); border: 1px solid var(--primary-green);
+            border-radius: 24px; font-size: 13px; font-weight: 600; color: var(--primary-green);
+            transition: all 0.3s ease;
+        }
+
+        .status-dot {
+            width: 8px; height: 8px; background: #10b981; border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        .btn { padding: 10px 20px; border: none; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 13px; transition: all 0.2s ease; }
+        .btn-primary { background: var(--text-dark); color: #ffffff; }
+        .btn-primary:hover { transform: translateY(-1px); opacity: 0.9; }
+        .btn-secondary { background: var(--light-bg); color: var(--text-dark); border: 1px solid var(--border-color); }
+
+        .tab-nav {
+            display: flex; gap: 8px; margin-bottom: 28px; background: var(--card-bg);
+            padding: 6px; border-radius: 12px; border: 1px solid var(--border-color);
+            overflow-x: auto;
+        }
+        .tab-btn {
+            flex: 1; padding: 12px; background: transparent; border: none; white-space: nowrap;
+            color: var(--text-muted); cursor: pointer; font-weight: 600; border-radius: 8px;
+        }
+        .tab-btn.active { background: var(--primary-green); color: #fff; }
+        .tab-content { display: none; animation: fadeIn 0.4s ease; }
+        .tab-content.active { display: block; }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-bottom: 20px; }
+        .grid-2 { grid-template-columns: repeat(2, 1fr); }
+        .grid-3 { grid-template-columns: repeat(3, 1fr); }
+
+        @media (max-width: 1024px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+        .card {
+            background: var(--card-bg); border: 1px solid var(--border-color);
+            border-radius: 16px; padding: 24px; box-shadow: var(--shadow-sm);
+        }
+        .card h3 { font-size: 16px; font-weight: 700; margin-bottom: 20px; color: var(--text-dark); display: flex; align-items: center; gap: 8px; }
+
+        .metrics-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; margin-bottom: 28px; }
+        @media (max-width: 1024px) { .metrics-grid { grid-template-columns: repeat(3, 1fr); } }
+        @media (max-width: 768px) { .metrics-grid { grid-template-columns: 1fr; } }
+
+        .metric-card {
+            background: var(--card-bg); border: 2px solid var(--border-color);
+            border-radius: 16px; padding: 24px; position: relative; overflow: hidden;
+            transition: transform 0.2s;
+        }
+        .metric-card:hover { transform: translateY(-2px); border-color: var(--primary-green); }
+        .metric-card::before {
+            content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+            background: linear-gradient(90deg, var(--primary-green), var(--accent-green));
+        }
+        .metric-value { font-size: 36px; font-weight: 800; color: var(--text-dark); font-family: 'Poppins', sans-serif; }
+        .metric-label { font-size: 13px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; }
+        .metric-row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--border-color); }
+        .metric-row:last-child { border-bottom: none; }
+
+        .status-badge {
+            display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px;
+            border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase;
+        }
+        .status-online { background: #ecfdf5; color: var(--primary-green); }
+        .status-warning { background: #fef3c7; color: #f59e0b; }
+        .status-error { background: #fee2e2; color: #dc2626; animation: pulse 2s infinite; }
+        .status-normal { background: #eff6ff; color: #3b82f6; }
+
+        .sensor-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+        .sensor-indicator {
+            padding: 16px 8px; border-radius: 12px; text-align: center; border: 2px solid var(--border-color);
+            background: var(--light-bg); transition: all 0.3s;
+        }
+        .sensor-indicator.online { border-color: var(--primary-green); background: rgba(46, 204, 113, 0.1); }
+        .sensor-indicator.offline { border-color: var(--accent-red); background: rgba(239, 68, 68, 0.1); }
+
+        .chart-container { height: 320px; position: relative; }
+        #gpsMap { height: 300px; width: 100%; border-radius: 12px; z-index: 1; }
+
+        .gauge-container { text-align: center; padding: 10px; }
+        .humidity-container {
+            display: flex; flex-direction: column; align-items: center; padding: 20px;
+        }
+        .humidity-bar-wrapper {
+            width: 40px; height: 180px; background: var(--light-bg); border-radius: 20px;
+            position: relative; overflow: hidden; border: 2px solid var(--border-color);
+        }
+        .humidity-bar-fill {
+            position: absolute; bottom: 0; width: 100%; background: linear-gradient(to top, var(--accent-blue), var(--accent-cyan));
+            transition: height 0.5s ease;
+        }
+
+        .led-status-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+        .led-item { padding: 16px; border: 2px solid var(--border-color); border-radius: 12px; text-align: center; opacity: 0.6; transition: all 0.3s; }
+        .led-item.active { opacity: 1; transform: scale(1.02); }
+        .led-circle { width: 40px; height: 40px; border-radius: 50%; margin: 0 auto 10px; border: 3px solid #ddd; background: #eee; transition: all 0.3s; }
+
+        .led-item.active .led-circle.green { background: #2ECC71; border-color: #2ECC71; box-shadow: 0 0 15px #2ECC71; }
+        .led-item.active .led-circle.yellow { background: #f59e0b; border-color: #f59e0b; box-shadow: 0 0 15px #f59e0b; }
+        .led-item.active .led-circle.red { background: #ef4444; border-color: #ef4444; box-shadow: 0 0 15px #ef4444; }
+
+        .system-status { background: #f0fdf4; border: 2px solid var(--primary-green); border-radius: 12px; padding: 20px; }
+        [data-theme="dark"] .system-status { background: rgba(46, 204, 113, 0.1); }
+        .status-item { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-weight: 600; font-size: 14px; }
+        .checkmark { color: var(--primary-green); font-size: 18px; }
+
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .footer { text-align: center; padding: 30px; margin-top: 40px; border-top: 1px solid var(--border-color); }
+        .footer-title { font-weight: 700; margin-bottom: 5px; }
+        .footer-subtitle { font-size: 13px; color: var(--text-muted); }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header" data-aos="fade-down">
+            <div class="header-left">
+                <div class="logo">⚖️</div>
+                <div class="header-title">
+                    <h1>Balance - IoT Monitoring</h1>
+                    <p>ESP32 Real-Time Emission & Energy Dashboard</p>
+                </div>
+            </div>
+            <div class="header-right">
+                <div class="esp32-status" id="connectionStatus">
+                    <div class="status-dot"></div>
+                    <span id="connText">Connecting...</span>
+                </div>
+                <button class="btn btn-secondary" onclick="toggleTheme()">Theme</button>
+            </div>
+        </div>
+
+        <div class="metrics-grid" data-aos="fade-up">
+            <div class="metric-card">
+                <div class="metric-icon">💨</div>
+                <div class="metric-value" id="co2ppm">--</div>
+                <div class="metric-label">CO2 Level (ppm)</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">⚡</div>
+                <div class="metric-value" id="voltageDisplay">--</div>
+                <div class="metric-label">Voltage (V)</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">🔋</div>
+                <div class="metric-value" id="powerWatts">--</div>
+                <div class="metric-label">Power (W)</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">🌡️</div>
+                <div class="metric-value" id="temperature">--</div>
+                <div class="metric-label">Temperature (C)</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">📊</div>
+                <div class="metric-value" id="energyKwh">--</div>
+                <div class="metric-label">Energy (kWh)</div>
+            </div>
+        </div>
+
+        <div class="tab-nav">
+            <button class="tab-btn active" onclick="switchTab('monitoring', this)">Real-Time Monitoring</button>
+            <button class="tab-btn" onclick="switchTab('sensors', this)">Sensors & Status</button>
+            <button class="tab-btn" onclick="switchTab('compliance', this)">Compliance</button>
+            <button class="tab-btn" onclick="switchTab('marketplace', this)">Marketplace</button>
+        </div>
+
+        <div id="monitoring" class="tab-content active">
+            <div class="grid grid-2">
+                <div class="card">
+                    <h3>Live Device Location (GPS)</h3>
+                    <div class="metric-row">
+                        <span>Latitude</span> <span id="mapLat" style="font-family: monospace;">--</span>
+                    </div>
+                    <div class="metric-row">
+                        <span>Longitude</span> <span id="mapLon" style="font-family: monospace;">--</span>
+                    </div>
+                    <div class="metric-row">
+                        <span>Status</span> <span id="mapGpsStatus" class="status-badge status-warning">Acquiring...</span>
+                    </div>
+                    <div id="gpsMap"></div>
+                </div>
+
+                <div class="card">
+                    <h3>Live Sensor Gauges</h3>
+                    <div class="grid grid-2">
+                        <div class="gauge-container">
+                            <div id="co2Gauge"></div>
+                        </div>
+                        <div class="gauge-container">
+                            <div id="powerGauge"></div>
+                        </div>
+                    </div>
+                    <div class="humidity-container">
+                        <div class="humidity-bar-wrapper">
+                            <div class="humidity-bar-fill" id="humidityBar" style="height: 0%;"></div>
+                        </div>
+                        <div style="margin-top: 10px; font-weight: 800; font-size: 24px;" id="humidityValue">0%</div>
+                        <div style="font-size: 12px; color: var(--text-muted);">HUMIDITY</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-2">
+                <div class="card">
+                    <h3>CO2 Trends (Real-Time)</h3>
+                    <div class="chart-container">
+                        <canvas id="emissionChart"></canvas>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3>Power Consumption</h3>
+                    <div class="chart-container">
+                        <canvas id="powerChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-2">
+                <div class="card">
+                    <h3>System Integrity</h3>
+                    <div class="system-status">
+                        <div class="status-item" id="statusEsp32"><span class="checkmark">✓</span> ESP32 Connected</div>
+                        <div class="status-item" id="statusMqtt"><span class="checkmark">✓</span> MQTT Broker Active</div>
+                        <div class="status-item" id="statusDb"><span class="checkmark">✓</span> Database Sync</div>
+                        <div class="status-item" id="statusApi"><span class="checkmark">✓</span> Flask API Online</div>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3>Temperature & Humidity Trends</h3>
+                    <div class="chart-container">
+                         <canvas id="envChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- EXPERIMENT MODE PANEL -->
+            <div class="card" style="margin-bottom: 20px; border: 2px solid var(--accent-blue);">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <h3>Experiment Control</h3>
+                    <div id="expStatusBadge" class="status-badge status-normal">MODE: OFF</div>
+                </div>
+                <div style="margin-bottom: 15px; font-weight: bold; font-size: 14px;">
+                    Current Phase: <span id="expPhaseDisplay" style="color: var(--accent-blue);">IDLE</span>
+                </div>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn btn-primary" onclick="startExperiment()">Start Experiment</button>
+                    <button class="btn btn-secondary" onclick="setExpPhase('BASELINE')">Phase: Baseline</button>
+                    <button class="btn btn-secondary" onclick="setExpPhase('FUNCTIONAL')">Phase: Functional</button>
+                    <button class="btn btn-secondary" style="border-color: var(--accent-red); color: var(--accent-red);" onclick="setExpPhase('ATTACK')">Phase: Attack</button>
+                    <button class="btn btn-secondary" onclick="stopExperiment()">Stop Experiment</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>CO2 Warning System</h3>
+                <div class="led-status-grid">
+                    <div class="led-item" id="ledGreen">
+                        <div class="led-circle green"></div>
+                        <div><strong>Safe</strong><br><small>&lt; 1000 ppm</small></div>
+                    </div>
+                    <div class="led-item" id="ledYellow">
+                        <div class="led-circle yellow"></div>
+                        <div><strong>Warning</strong><br><small>1000 - 1500</small></div>
+                    </div>
+                    <div class="led-item" id="ledRed">
+                        <div class="led-circle red"></div>
+                        <div><strong>Danger</strong><br><small>&gt; 1500 ppm</small></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="sensors" class="tab-content">
+            <div class="card">
+                <h3>Sensor Health Matrix</h3>
+                <div class="sensor-grid">
+                    <div class="sensor-indicator" id="sensor-pzem">
+                        <div>⚡</div><small>PZEM</small><div class="sensor-status">WAITING</div>
+                    </div>
+                    <div class="sensor-indicator" id="sensor-co2">
+                        <div>💨</div><small>MH-Z19C</small><div class="sensor-status">WAITING</div>
+                    </div>
+                    <div class="sensor-indicator" id="sensor-dht">
+                        <div>🌡️</div><small>DHT11</small><div class="sensor-status">WAITING</div>
+                    </div>
+                    <div class="sensor-indicator" id="sensor-mpu">
+                        <div>📐</div><small>MPU6050</small><div class="sensor-status">WAITING</div>
+                    </div>
+                    <div class="sensor-indicator" id="sensor-gps">
+                        <div>📍</div><small>GPS</small><div class="sensor-status">WAITING</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-2">
+                <div class="card">
+                    <h3>Motion & Tamper Detection</h3>
+                    <div class="metric-row">
+                        <span>Motion Status</span>
+                        <span id="motionStatus" class="status-badge status-normal">STABLE</span>
+                    </div>
+                    <div class="metric-row">
+                         <span>Accel X</span> <span id="accelX">0</span>
+                    </div>
+                    <div class="metric-row">
+                         <span>Accel Y</span> <span id="accelY">0</span>
+                    </div>
+                    <div class="metric-row">
+                         <span>Accel Z</span> <span id="accelZ">16384</span>
+                    </div>
+                    <p style="font-size: 11px; color: var(--text-muted); margin-top: 10px;">*Z-axis ~16384 indicates flat surface (1g)</p>
+                </div>
+
+                <div class="card">
+                    <h3>Security Alerts</h3>
+                    <div id="tamperAlertBox" style="padding: 10px; background: var(--light-bg); border-radius: 8px; min-height: 100px;">
+                        <p style="color: var(--text-muted); text-align: center;">No tamper events detected.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="compliance" class="tab-content">
+            <div class="grid grid-2">
+                <div class="card">
+                    <h3>Credits Balance</h3>
+                    <div style="font-size: 42px; font-weight: 800; color: var(--primary-green);" id="walletBalance">100.00</div>
+                    <small>Carbon Credits Available</small>
+                </div>
+                <div class="card">
+                    <h3>Baseline Calibration</h3>
+                    <div class="metric-row">
+                        <span>Status</span>
+                        <span id="baselineStatus" class="status-badge status-warning">Calculating...</span>
+                    </div>
+                    <div style="margin-top: 10px; height: 10px; background: #eee; border-radius: 5px;">
+                        <div id="calibrationProgressBar" style="width: 0%; height: 100%; background: var(--accent-blue); border-radius: 5px;"></div>
+                    </div>
+                    <div class="metric-row" style="margin-top: 12px;">
+                        <span>Day</span>
+                        <span id="calibrationDay">0 / 7</span>
+                    </div>
+                    <div class="metric-row">
+                        <span>Auditor Approved</span>
+                        <span id="auditorStatus" class="status-badge status-warning">PENDING</span>
+                    </div>
+                    <button class="btn btn-primary" style="margin-top:12px; width:100%;" onclick="startCalibration()">Start Calibration</button>
+                </div>
+            </div>
+
+            <div class="grid">
+                <div class="card">
+                    <h3>Baseline Data (Scope 1 Inference)</h3>
+                    <div class="metric-row"><span>CO₂ Functional Avg</span> <span id="funcAvg">-- ppm</span></div>
+                    <div class="metric-row"><span>CO₂ Non-Functional Avg</span> <span id="nonFuncAvg">-- ppm</span></div>
+                    <div class="metric-row"><span>Expected Δ (Emission Signature)</span> <span id="emissionSig">-- ppm</span></div>
+                    <p style="font-size:11px; color:var(--text-muted); margin-top:10px;">Δ = CO₂(functional) - CO₂(non-functional) represents direct emission contribution.</p>
+                </div>
+                <div class="card">
+                    <h3>Compliance Indicator</h3>
+                    <div style="font-size:42px; font-weight:800; text-align:center; margin: 8px 0 20px; color: var(--primary-green);" id="complianceStatusText">✓ COMPLIANT</div>
+                    <div class="metric-row"><span>Monthly Limit</span> <span id="complianceLimit" style="font-weight:700; color: var(--primary-green);">5,000 kg</span></div>
+                    <div class="metric-row"><span>Current Usage</span> <span id="complianceUsage" style="font-weight:700; color: var(--primary-green);">0 kg</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="marketplace" class="tab-content">
+            <div class="grid grid-3">
+                <div class="card">
+                    <h3>Solar Farm Initiative</h3>
+                    <p style="color:var(--text-muted); font-size:12px;">Renewable Energy</p>
+                    <div style="margin-top:12px;">
+                        <span style="font-weight:700; font-size:20px;">$45.50</span> <small>/ credit</small>
+                    </div>
+                    <button class="btn btn-primary" style="margin-top:12px; width:100%;">Purchase</button>
+                </div>
+                <div class="card">
+                    <h3>Wind Power Corp</h3>
+                    <p style="color:var(--text-muted); font-size:12px;">Clean Tech</p>
+                    <div style="margin-top:12px;">
+                        <span style="font-weight:700; font-size:20px;">$43.20</span> <small>/ credit</small>
+                    </div>
+                    <button class="btn btn-primary" style="margin-top:12px; width:100%;">Purchase</button>
+                </div>
+                <div class="card">
+                    <h3>Reforestation LLC</h3>
+                    <p style="color:var(--text-muted); font-size:12px;">Carbon Capture</p>
+                    <div style="margin-top:12px;">
+                        <span style="font-weight:700; font-size:20px;">$40.75</span> <small>/ credit</small>
+                    </div>
+                    <button class="btn btn-primary" style="margin-top:12px; width:100%;">Purchase</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="footer">
+        <div class="footer-title">B.Tech Final Year Project</div>
+        <div class="footer-subtitle">Graphic Era Hill University</div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:5000/api';
+        const params = new URLSearchParams(window.location.search);
+        const DEVICE_ID = params.get('device_id') || 'esp32_demo_1';
+        const POLL_INTERVAL_MS = 1000;
+
+        let charts = {};
+        let mapInstance = null;
+        let mapMarker = null;
+        let isFetching = false;
+        let pollTimer = null;
+        let consecutiveFailures = 0;
+
+        function toggleTheme() {
+            const current = document.documentElement.getAttribute('data-theme');
+            const next = current === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+        }
+
+        function switchTab(tabId, btn) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            if (btn) btn.classList.add('active');
+            if(tabId === 'monitoring' && mapInstance) {
+                setTimeout(() => mapInstance.invalidateSize(), 100);
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            AOS.init({ duration: 600, once: true });
+            initMap();
+            initCharts();
+            initGauges();
+            startPolling();
+        });
+
+        function startPolling() {
+            if (pollTimer) {
+                clearTimeout(pollTimer);
+            }
+
+            fetchData();
+        }
+
+        async function startCalibration() {
+            try {
+                await axios.post(`${API_BASE}/baseline/start`, { device_id: DEVICE_ID }, { timeout: 3000 });
+                consecutiveFailures = 0;
+                fetchData();
+            } catch (error) {
+                console.warn('Failed to start calibration:', error.message);
+            }
+        }
+
+        function initMap() {
+            mapInstance = L.map('gpsMap').setView([28.6139, 77.2090], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap'
+            }).addTo(mapInstance);
+            mapMarker = L.marker([28.6139, 77.2090]).addTo(mapInstance);
+        }
+
+        function initCharts() {
+            const commonOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 0 },
+                plugins: { legend: { display: false } }
+            };
+
+            charts.emission = new Chart(document.getElementById('emissionChart').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'CO2 (ppm)',
+                        data: [],
+                        borderColor: '#2ECC71',
+                        backgroundColor: 'rgba(46, 204, 113, 0.15)',
+                        tension: 0.4,
+                        fill: true,
+                        pointRadius: 2
+                    }]
+                },
+                options: { ...commonOptions, scales: { y: { beginAtZero: false, suggestedMin: 400 } } }
+            });
+
+            charts.power = new Chart(document.getElementById('powerChart').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Power (W)',
+                        data: [],
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.15)',
+                        tension: 0.4,
+                        fill: true,
+                        pointRadius: 2
+                    }]
+                },
+                options: commonOptions
+            });
+
+            charts.env = new Chart(document.getElementById('envChart').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: 'Temperature (C)',
+                            data: [],
+                            borderColor: '#ef4444',
+                            backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                            tension: 0.4,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'Humidity (%)',
+                            data: [],
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            tension: 0.4,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    ...commonOptions,
+                    plugins: { legend: { display: true, position: 'top' } },
+                    scales: {
+                        y: { type: 'linear', position: 'left', title: { display: true, text: 'C' } },
+                        y1: { type: 'linear', position: 'right', title: { display: true, text: '%' }, grid: { drawOnChartArea: false } }
+                    }
+                }
+            });
+        }
+
+        let gaugeCO2, gaugePower;
+        function initGauges() {
+            const baseOpts = {
+                chart: { type: 'radialBar', height: 180, animations: { enabled: false } },
+                plotOptions: {
+                    radialBar: {
+                        hollow: { size: '60%' },
+                        dataLabels: {
+                            show: true,
+                            name: { show: true, fontSize: '11px', color: '#6b7280', offsetY: 18 },
+                            value: { show: true, fontSize: '22px', fontWeight: 700, offsetY: -8, color: '#1f2937' }
+                        }
+                    }
+                }
+            };
+
+            gaugeCO2 = new ApexCharts(document.querySelector('#co2Gauge'), {
+                ...baseOpts,
+                series: [0],
+                labels: ['CO2 PPM'],
+                colors: ['#2ECC71']
+            });
+            gaugeCO2.render();
+
+            gaugePower = new ApexCharts(document.querySelector('#powerGauge'), {
+                ...baseOpts,
+                series: [0],
+                labels: ['Power W'],
+                colors: ['#3b82f6']
+            });
+            gaugePower.render();
+        }
+
+        async function fetchData() {
+            if (isFetching) return;
+            isFetching = true;
+
+            try {
+                const response = await axios.get(`${API_BASE}/realtime/full?device_id=${encodeURIComponent(DEVICE_ID)}`, { timeout: 2000 });
+                const payload = response.data || {};
+
+                if (payload.status === 'success') {
+                    consecutiveFailures = 0;
+                    setConnectionStatus(payload.is_live !== false);
+                    updateDashboard(payload);
+                } else {
+                    consecutiveFailures++;
+                    if (consecutiveFailures >= 2) setConnectionStatus(false);
+                }
+            } catch (error) {
+                console.warn('API fetch failed:', error.message);
+                consecutiveFailures++;
+                if (consecutiveFailures >= 3) setConnectionStatus(false);
+            } finally {
+                isFetching = false;
+                pollTimer = setTimeout(fetchData, POLL_INTERVAL_MS);
+            }
+        }
+
+        function setConnectionStatus(online) {
+            const statusEl = document.getElementById('connectionStatus');
+            const textEl = document.getElementById('connText');
+
+            if (online) {
+                statusEl.style.background = 'rgba(46, 204, 113, 0.1)';
+                statusEl.style.borderColor = '#2ECC71';
+                statusEl.style.color = '#2ECC71';
+                textEl.innerText = `Online (${DEVICE_ID})`;
+            } else {
+                statusEl.style.background = 'rgba(239, 68, 68, 0.1)';
+                statusEl.style.borderColor = '#ef4444';
+                statusEl.style.color = '#ef4444';
+                textEl.innerText = `Offline (${DEVICE_ID})`;
+            }
+        }
+
+        function updateDashboard(data) {
+            const co2 = parseInt(data.co2_ppm) || 0;
+            const voltage = parseFloat(data.voltage) || 0;
+            const power = parseFloat(data.power_watts) || 0;
+            const temp = parseFloat(data.temperature) || 0;
+            const humidity = parseFloat(data.humidity) || 0;
+            const walletBal = parseFloat(data.wallet_balance) || 100;
+            const baselineStatus = data.baseline_status || 'NORMAL';
+            const nonFuncAvg = parseFloat(data.nonfunctional_baseline_ppm || data.baseline_co2_ppm || 420);
+            const funcAvg = parseFloat(data.functional_avg_ppm || co2);
+            const emissionSig = parseFloat(data.emission_signature_ppm || 0);
+
+            document.getElementById('co2ppm').innerText = co2;
+            document.getElementById('voltageDisplay').innerText = voltage.toFixed(1);
+            document.getElementById('powerWatts').innerText = power.toFixed(1);
+            document.getElementById('temperature').innerText = temp.toFixed(1);
+            document.getElementById('energyKwh').innerText = (parseFloat(data.energy_kwh) || 0).toFixed(6);
+            document.getElementById('walletBalance').innerText = walletBal.toFixed(2);
+
+            // Update new dashboard metrics (Energy, Baseline, Delta)
+            if(document.getElementById('energyKwh')) {
+                document.getElementById('energyKwh').innerText = (parseFloat(data.energy_kwh) || 0).toFixed(4);
+            }
+            if(document.getElementById('baselineCo2')) {
+                document.getElementById('baselineCo2').innerText = (parseFloat(data.baseline_co2_ppm) || 420).toFixed(1);
+            }
+            if(document.getElementById('deltaCo2')) {
+                document.getElementById('deltaCo2').innerText = (parseFloat(data.delta_co2_ppm) || 0).toFixed(1);
+            }
+
+            // Update System State
+            if(document.getElementById('systemStateBadge')) {
+                const stateBadge = document.getElementById('systemStateBadge');
+                if (data.tamper_alerts && data.tamper_alerts.length > 0) {
+                    stateBadge.innerText = 'CRITICAL';
+                    stateBadge.className = 'status-badge status-error';
+                } else if (data.alerts && data.alerts.length > 0) {
+                    stateBadge.innerText = 'WARNING';
+                    stateBadge.className = 'status-badge status-warning';
+                } else {
+                    stateBadge.innerText = 'NORMAL';
+                    stateBadge.className = 'status-badge status-normal';
+                }
+            }
+
+            // Update Experiment Mode UI
+            const expMode = data.experiment_mode;
+            const expPhase = data.experiment_phase;
+            const expStatusBadge = document.getElementById('expStatusBadge');
+            const expPhaseDisplay = document.getElementById('expPhaseDisplay');
+            if (expStatusBadge && expPhaseDisplay) {
+                if (expMode) {
+                    expStatusBadge.innerText = 'MODE: ON';
+                    expStatusBadge.className = 'status-badge status-error';
+                    expPhaseDisplay.innerText = expPhase || 'UNKNOWN';
+                } else {
+                    expStatusBadge.innerText = 'MODE: OFF';
+                    expStatusBadge.className = 'status-badge status-normal';
+                    expPhaseDisplay.innerText = 'IDLE';
+                }
+            }
+            document.getElementById('funcAvg').innerText = `${funcAvg.toFixed(1)} ppm`;
+            document.getElementById('nonFuncAvg').innerText = `${nonFuncAvg.toFixed(1)} ppm`;
+            document.getElementById('emissionSig').innerText = `${emissionSig.toFixed(1)} ppm`;
+            document.getElementById('calibrationDay').innerText = `${parseInt(data.calibration_day_count || 0)} / ${parseInt(data.calibration_target_days || 7)}`;
+            document.getElementById('calibrationProgressBar').style.width = `${Math.max(0, Math.min(100, parseFloat(data.calibration_progress_pct || 0)))}%`;
+
+            const monthlyLimitKg = parseFloat(data.monthly_limit_kg || 5000);
+            const monthlyUsageKg = parseFloat(data.monthly_usage_kg || 0);
+            const complianceOk = data.compliance_ok !== false;
+            const complianceTextEl = document.getElementById('complianceStatusText');
+            const complianceLimitEl = document.getElementById('complianceLimit');
+            const complianceUsageEl = document.getElementById('complianceUsage');
+
+            complianceLimitEl.innerText = `${monthlyLimitKg.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg`;
+            complianceUsageEl.innerText = `${monthlyUsageKg.toLocaleString(undefined, { maximumFractionDigits: 3 })} kg`;
+
+            if (complianceOk) {
+                complianceTextEl.innerText = '✓ COMPLIANT';
+                complianceTextEl.style.color = 'var(--primary-green)';
+                complianceUsageEl.style.color = 'var(--primary-green)';
+            } else {
+                complianceTextEl.innerText = '⚠ NON-COMPLIANT';
+                complianceTextEl.style.color = 'var(--accent-red)';
+                complianceUsageEl.style.color = 'var(--accent-red)';
+            }
+
+            const auditorEl = document.getElementById('auditorStatus');
+            const auditorApproved = !!data.auditor_approved;
+            auditorEl.innerText = auditorApproved ? 'APPROVED' : 'PENDING';
+            auditorEl.className = auditorApproved ? 'status-badge status-online' : 'status-badge status-warning';
+
+            const baselineEl = document.getElementById('baselineStatus');
+            baselineEl.innerText = baselineStatus;
+            if (baselineStatus === 'CRITICAL') {
+                baselineEl.className = 'status-badge status-error';
+            } else if (baselineStatus === 'WARNING') {
+                baselineEl.className = 'status-badge status-warning';
+            } else {
+                baselineEl.className = 'status-badge status-online';
+            }
+
+            const co2Percent = Math.min((co2 / 2000) * 100, 100);
+            gaugeCO2.updateOptions({
+                plotOptions: { radialBar: { dataLabels: { value: { formatter: () => co2 } } } }
+            }, false, false);
+            gaugeCO2.updateSeries([co2Percent], false);
+
+            const powerPercent = Math.min((power / 500) * 100, 100);
+            gaugePower.updateOptions({
+                plotOptions: { radialBar: { dataLabels: { value: { formatter: () => power.toFixed(0) } } } }
+            }, false, false);
+            gaugePower.updateSeries([powerPercent], false);
+
+            document.getElementById('humidityBar').style.height = `${humidity}%`;
+            document.getElementById('humidityValue').innerText = `${humidity.toFixed(0)}%`;
+
+            document.querySelectorAll('.led-item').forEach(el => el.classList.remove('active'));
+            if(co2 > 1500) document.getElementById('ledRed').classList.add('active');
+            else if(co2 > 1000) document.getElementById('ledYellow').classList.add('active');
+            else document.getElementById('ledGreen').classList.add('active');
+
+            if(data.gps) {
+                const gpsValid = data.gps.valid || (data.gps.lat !== 0 && data.gps.lon !== 0);
+                if(gpsValid) {
+                    const lat = parseFloat(data.gps.lat).toFixed(5);
+                    const lon = parseFloat(data.gps.lon).toFixed(5);
+                    document.getElementById('mapLat').innerText = lat;
+                    document.getElementById('mapLon').innerText = lon;
+                    document.getElementById('mapGpsStatus').innerText = 'LOCKED';
+                    document.getElementById('mapGpsStatus').className = 'status-badge status-online';
+
+                    const newLatLng = [data.gps.lat, data.gps.lon];
+                    mapMarker.setLatLng(newLatLng);
+                    mapInstance.panTo(newLatLng);
+                } else {
+                    document.getElementById('mapGpsStatus').innerText = 'ACQUIRING';
+                    document.getElementById('mapGpsStatus').className = 'status-badge status-warning';
+                }
+            }
+
+            if(data.mpu) {
+                const ax = data.mpu.accel_x || data.mpu.ax || 0;
+                const ay = data.mpu.accel_y || data.mpu.ay || 0;
+                const az = data.mpu.accel_z || data.mpu.az || 0;
+
+                document.getElementById('accelX').innerText = ax;
+                document.getElementById('accelY').innerText = ay;
+                document.getElementById('accelZ').innerText = az;
+
+                const motionEl = document.getElementById('motionStatus');
+                if (data.tamper_risk) {
+                    motionEl.innerText = 'TAMPER RISK';
+                    motionEl.className = 'status-badge status-error';
+                } else if (data.motion_anomaly || data.sustained_motion_flag || data.tilt_change_flag) {
+                    motionEl.innerText = 'MOTION ANOMALY';
+                    motionEl.className = 'status-badge status-warning';
+                } else {
+                    motionEl.innerText = 'STABLE';
+                    motionEl.className = 'status-badge status-normal';
+                }
+            }
+
+            const alertBox = document.getElementById('tamperAlertBox');
+            const activeAlerts = (data.alerts && data.alerts.length > 0)
+                ? data.alerts
+                : (data.tamper_alerts || []);
+
+            if (activeAlerts.length > 0) {
+                alertBox.innerHTML = activeAlerts.slice(-5).map(alert => {
+                    const sev = (alert.severity || '').toLowerCase();
+                    const isCritical = sev === 'critical';
+                    const bg = isCritical ? '#fee2e2' : '#fef3c7';
+                    const color = isCritical ? '#991b1b' : '#92400e';
+                    const contextTags = [];
+                    if (data.motion_filtered_g !== undefined && data.motion_threshold_g !== undefined) {
+                        contextTags.push(`motion ${Number(data.motion_filtered_g).toFixed(3)}g`);
+                        contextTags.push(`thr ${Number(data.motion_threshold_g).toFixed(3)}g`);
+                    }
+                    if (data.tilt_change_deg !== undefined) {
+                        contextTags.push(`tilt Δ ${Number(data.tilt_change_deg).toFixed(1)}°`);
+                    }
+                    return `<div style="padding: 8px; margin: 4px 0; background: ${bg}; color: ${color}; border-radius: 6px; font-size: 12px;">
+                        <strong>${alert.type || 'ALERT'}</strong><br>
+                        <span>${alert.message || ''}</span><br>
+                        <small>${contextTags.join(' | ')}</small><br>
+                        <small>${new Date(alert.timestamp).toLocaleTimeString()}</small>
+                    </div>`;
+                }).join('');
+            } else {
+                alertBox.innerHTML = '<p style="color: var(--text-muted); text-align: center;">No active alerts.</p>';
+            }
+
+            const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const maxPoints = 30;
+
+            if(charts.emission.data.labels.length >= maxPoints) {
+                charts.emission.data.labels.shift();
+                charts.emission.data.datasets[0].data.shift();
+            }
+            charts.emission.data.labels.push(timeStr);
+            charts.emission.data.datasets[0].data.push(co2);
+            charts.emission.update('none');
+
+            if(charts.power.data.labels.length >= maxPoints) {
+                charts.power.data.labels.shift();
+                charts.power.data.datasets[0].data.shift();
+            }
+            charts.power.data.labels.push(timeStr);
+            charts.power.data.datasets[0].data.push(power);
+            charts.power.update('none');
+
+            if(charts.env.data.labels.length >= maxPoints) {
+                charts.env.data.labels.shift();
+                charts.env.data.datasets[0].data.shift();
+                charts.env.data.datasets[1].data.shift();
+            }
+            charts.env.data.labels.push(timeStr);
+            charts.env.data.datasets[0].data.push(temp);
+            charts.env.data.datasets[1].data.push(humidity);
+            charts.env.update('none');
+
+            const sensors = {
+                'sensor-pzem': voltage > 0 || power > 0,
+                'sensor-co2': co2 > 0,
+                'sensor-dht': temp > 0 || humidity > 0,
+                'sensor-mpu': data.mpu && (data.mpu.accel_x || data.mpu.ax || data.mpu.az),
+                'sensor-gps': data.gps && (data.gps.valid || ((data.gps.lat || 0) !== 0 && (data.gps.lon || 0) !== 0))
+            };
+
+            Object.keys(sensors).forEach(id => {
+                const el = document.getElementById(id);
+                if(sensors[id]) {
+                    el.className = 'sensor-indicator online';
+                    el.querySelector('.sensor-status').innerText = 'ONLINE';
+                } else {
+                    el.className = 'sensor-indicator offline';
+                    el.querySelector('.sensor-status').innerText = 'OFFLINE';
+                }
+            });
+        }
+
+        // Experiment Mode API Calls
+        async function startExperiment() {
+            try { await axios.post(`${API_BASE}/experiment/start`); } catch(e) { console.error(e); }
+        }
+        async function stopExperiment() {
+            try { await axios.post(`${API_BASE}/experiment/stop`); } catch(e) { console.error(e); }
+        }
+        async function setExpPhase(phase) {
+            try { await axios.post(`${API_BASE}/experiment/phase`, { phase: phase }); } catch(e) { console.error(e); }
+        }
+    </script>
+</body>
+</html>
